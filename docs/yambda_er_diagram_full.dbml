@@ -1,0 +1,217 @@
+Project Yambda {
+  Note: 'Полная ER-модель 14 физических таблиц базы Yambda. PK и Ref отражают проверенную логическую структуру данных, а не обязательно физические ограничения DuckDB. Единственный физически объявленный PK — item_embeddings.item_id. Для events первичный ключ не установлен.'
+}
+
+// ============================================================
+// 1. СПРАВОЧНИКИ
+// ============================================================
+
+Table users {
+  uid UINTEGER [pk, note: 'Логический PK; уникальный идентификатор пользователя']
+  Note: 'Справочник пользователей. 10 000 строк.'
+}
+
+Table items {
+  item_id UINTEGER [pk, note: 'Логический PK; уникальный идентификатор музыкального трека']
+  Note: 'Справочник треков, присутствующих в events. 934 057 строк.'
+}
+
+Table artists {
+  artist_id UINTEGER [pk, note: 'Логический PK; идентификатор исполнителя']
+  Note: 'Справочник исполнителей, представленных в artist_item_mapping. Содержит только ID.'
+}
+
+Table albums {
+  album_id UINTEGER [pk, note: 'Логический PK; идентификатор альбома']
+  Note: 'Справочник альбомов, представленных в album_item_mapping. Содержит только ID.'
+}
+
+// ============================================================
+// 2. ИСХОДНЫЕ СОБЫТИЯ
+// ============================================================
+
+Table events {
+  uid UINTEGER [note: 'Идентификатор пользователя']
+  timestamp UINTEGER [note: 'Временная отметка события; дискретность исходных данных — 5 секунд']
+  item_id UINTEGER [note: 'Идентификатор музыкального трека']
+  is_organic UTINYINT [note: 'Источник прослушивания: органический или рекомендательный']
+  played_ratio_pct USMALLINT [note: 'Доля прослушанного трека в процентах']
+  track_length_seconds UINTEGER [note: 'Длительность трека в секундах']
+  event_type VARCHAR [note: 'Тип события: listen, like, unlike, dislike, undislike']
+  Note: 'Исходные события без удаления повторов. Первичный ключ не установлен: комбинация uid, timestamp, item_id не уникальна. Не считать эту таблицу имеющей event_id.'
+}
+
+// ============================================================
+// 3. СВЯЗИ МУЗЫКАЛЬНОГО КАТАЛОГА (M:N)
+// ============================================================
+
+Table artist_item_mapping {
+  artist_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на artists.artist_id']
+  item_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на items.item_id']
+
+  indexes {
+    (artist_id, item_id) [pk]
+  }
+
+  Note: 'Связующая таблица M:N между треками и исполнителями. У одного трека может быть несколько исполнителей.'
+}
+
+Table album_item_mapping {
+  album_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на albums.album_id']
+  item_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на items.item_id']
+
+  indexes {
+    (album_id, item_id) [pk]
+  }
+
+  Note: 'Связующая таблица M:N между треками и альбомами. У одного трека может быть несколько связанных альбомов.'
+}
+
+// ============================================================
+// 4. ПРИЗНАКИ ТРЕКОВ
+// ============================================================
+
+Table item_embeddings {
+  item_id UINTEGER [pk, note: 'Физический PRIMARY KEY DuckDB; логическая ссылка на items.item_id']
+  normalized_embed FLOAT[128] [note: 'Нормализованный векторный эмбеддинг трека размерности 128']
+  Note: 'Эмбеддинги есть не у всех треков. Отношение items → item_embeddings: 1 к 0..1.'
+}
+
+// ============================================================
+// 5. АНАЛИТИЧЕСКИЕ АГРЕГАТЫ ПОЛЬЗОВАТЕЛЕЙ
+// ============================================================
+
+Table user_activity {
+  uid UINTEGER [pk, note: 'Логический PK; логическая ссылка на users.uid']
+  listen_count BIGINT [note: 'Количество прослушиваний']
+  unique_tracks BIGINT [note: 'Количество уникальных прослушанных треков']
+  listen_plus_count BIGINT [note: 'Количество прослушиваний Listen+']
+  organic_listens BIGINT [note: 'Количество органических прослушиваний']
+  recommendation_listens BIGINT [note: 'Количество прослушиваний из рекомендаций']
+  Note: 'Агрегат активности. В текущей базе содержит ровно одну строку на каждого пользователя.'
+}
+
+Table user_stats {
+  uid UINTEGER [pk, note: 'Логический PK; логическая ссылка на users.uid']
+  first_ts UINTEGER [note: 'Время первого события пользователя']
+  last_ts UINTEGER [note: 'Время последнего события пользователя']
+  observed_span_days DOUBLE [note: 'Наблюдаемый временной интервал между первым и последним событием, в днях']
+  active_days BIGINT [note: 'Количество активных UTC-календарных дней']
+  total_events BIGINT [note: 'Общее количество событий']
+  listens BIGINT [note: 'Количество событий прослушивания']
+  organic_listens BIGINT [note: 'Количество органических прослушиваний']
+  recommended_listens BIGINT [note: 'Количество рекомендательных прослушиваний']
+  Note: 'Временная и событийная статистика пользователей. В текущей базе одна строка на пользователя.'
+}
+
+Table user_source_history {
+  uid UINTEGER [pk, note: 'Логический PK; логическая ссылка на users.uid']
+  only_organic BIGINT [note: 'Количество уникальных треков, прослушанных только органически']
+  only_recommendation BIGINT [note: 'Количество уникальных треков, прослушанных только из рекомендаций']
+  both_sources BIGINT [note: 'Количество уникальных треков, прослушанных из обоих источников']
+  unique_tracks BIGINT [note: 'Общее число уникальных треков по категориям источника']
+  Note: 'Агрегат источника первого/повторного взаимодействия на уровне уникальных треков пользователя. В физической таблице поле называется both_sources.'
+}
+
+// ============================================================
+// 6. АНАЛИТИЧЕСКИЕ ИСТОРИИ ВЗАИМОДЕЙСТВИЙ
+// ============================================================
+
+Table user_item_listen_history {
+  uid UINTEGER [note: 'Часть составного логического PK; логическая ссылка на users.uid']
+  item_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на items.item_id']
+  listen_count BIGINT [note: 'Количество прослушиваний данной пары пользователь–трек']
+  listen_plus_count BIGINT [note: 'Количество Listen+ для данной пары']
+  organic_listens BIGINT [note: 'Количество органических прослушиваний']
+  recommendation_listens BIGINT [note: 'Количество прослушиваний из рекомендаций']
+  has_organic BOOLEAN [note: 'Было ли хотя бы одно органическое прослушивание']
+  has_recommendation BOOLEAN [note: 'Было ли хотя бы одно рекомендательное прослушивание']
+
+  indexes {
+    (uid, item_id) [pk]
+  }
+
+  Note: 'Агрегированная история прослушиваний на уровне уникальной пары пользователь–трек.'
+}
+
+Table user_item_first_listen {
+  uid UINTEGER [note: 'Часть составного логического PK; логическая ссылка на users.uid']
+  item_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на items.item_id']
+  first_ts UINTEGER [note: 'Минимальная временная отметка прослушивания пары пользователь–трек']
+  n_listens BIGINT [note: 'Общее количество прослушиваний пары']
+  first_event_count BIGINT [note: 'Количество событий на первой временной отметке']
+  first_is_organic UTINYINT [note: 'Источник первого события, если он однозначен']
+  first_source_ambiguous BOOLEAN [note: 'Признак неоднозначности источника на первой временной отметке']
+  first_source_missing BOOLEAN [note: 'Признак отсутствующего значения источника']
+  first_played_ratio_pct USMALLINT [note: 'Доля прослушанного трека в первом событии, если однозначна']
+  first_played_ratio_ambiguous BOOLEAN [note: 'Признак неоднозначности played_ratio_pct на первой временной отметке']
+  first_played_ratio_missing BOOLEAN [note: 'Признак отсутствующего played_ratio_pct']
+
+  indexes {
+    (uid, item_id) [pk]
+  }
+
+  Note: 'Первое наблюдаемое прослушивание трека пользователем. При совпадении временных отметок неоднозначность сохраняется отдельными флагами.'
+}
+
+Table user_artist_first_listen {
+  uid UINTEGER [note: 'Часть составного логического PK; логическая ссылка на users.uid']
+  artist_id UINTEGER [note: 'Часть составного логического PK; логическая ссылка на artists.artist_id']
+  first_ts UINTEGER [note: 'Время первого наблюдаемого прослушивания трека данного исполнителя пользователем']
+  n_items BIGINT [note: 'Количество треков исполнителя, прослушанных пользователем']
+  first_item_count BIGINT [note: 'Количество треков, соответствующих первой временной отметке']
+  first_is_organic UTINYINT [note: 'Источник первого события, если он однозначен']
+  first_source_ambiguous BOOLEAN [note: 'Признак неоднозначности источника первого события']
+  first_source_missing BOOLEAN [note: 'Признак отсутствующего значения источника']
+
+  indexes {
+    (uid, artist_id) [pk]
+  }
+
+  Note: 'Первое наблюдаемое знакомство пользователя с исполнителем через один из его треков. Аналитическая производная связь.'
+}
+
+// ============================================================
+// 7. ЛОГИЧЕСКИЕ СВЯЗИ (16; НЕ ФИЗИЧЕСКИЕ FOREIGN KEY)
+// ============================================================
+
+// События → пользователи и треки
+Ref: events.uid > users.uid
+Ref: events.item_id > items.item_id
+
+// Каталог: треки ↔ исполнители
+Ref: artist_item_mapping.item_id > items.item_id
+Ref: artist_item_mapping.artist_id > artists.artist_id
+
+// Каталог: треки ↔ альбомы
+Ref: album_item_mapping.item_id > items.item_id
+Ref: album_item_mapping.album_id > albums.album_id
+
+// Эмбеддинги: у трека может отсутствовать вектор
+Ref: items.item_id - item_embeddings.item_id [note: 'Связь 1:0..1: у трека может не быть эмбеддинга; если эмбеддинг есть, он относится ровно к одному треку.']
+
+// Первое прослушивание на уровне пользователь–трек
+Ref: user_item_first_listen.uid > users.uid
+Ref: user_item_first_listen.item_id > items.item_id
+
+// Первое знакомство на уровне пользователь–исполнитель
+Ref: user_artist_first_listen.uid > users.uid
+Ref: user_artist_first_listen.artist_id > artists.artist_id
+
+// История прослушиваний на уровне пользователь–трек
+Ref: user_item_listen_history.uid > users.uid
+Ref: user_item_listen_history.item_id > items.item_id
+
+// Пользовательские агрегаты: ровно одна строка на пользователя в текущей базе
+Ref: users.uid - user_activity.uid
+Ref: users.uid - user_source_history.uid
+Ref: users.uid - user_stats.uid
+
+// ============================================================
+// ПРИМЕЧАНИЕ О ПРЕДСТАВЛЕНИЯХ
+// ============================================================
+// В базе также есть 4 VIEW: v_listens, v_user_activity,
+// v_user_source_history, v_user_item_listen_history.
+// Они намеренно не включены в ER физической модели из 14 таблиц.
+// Часть представлений материализована в одноимённые физические
+// аналитические таблицы; VIEW и BASE TABLE следует различать.

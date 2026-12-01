@@ -1,0 +1,164 @@
+Project Yambda_Analytics {
+  Note: 'Упрощённая аналитическая схема для команды. Показывает основные пути работы с данными, а не полный физический состав DuckDB. Все связи логические.'
+}
+
+Table users {
+  uid UINTEGER [pk, note: 'Одна строка на пользователя']
+}
+
+Table items {
+  item_id UINTEGER [pk, note: 'Одна строка на музыкальный объект']
+}
+
+Table artists {
+  artist_id UINTEGER [pk]
+}
+
+Table albums {
+  album_id UINTEGER [pk]
+}
+
+Table events {
+  uid UINTEGER
+  timestamp UINTEGER
+  item_id UINTEGER
+  is_organic UTINYINT
+  played_ratio_pct USMALLINT
+  track_length_seconds UINTEGER
+  event_type VARCHAR
+  Note: 'Исходные события всех типов. PK не установлен; uid+timestamp+item_id не уникальны.'
+}
+
+Table v_listens {
+  uid UINTEGER
+  timestamp UINTEGER
+  item_id UINTEGER
+  is_organic UTINYINT
+  played_ratio_pct USMALLINT
+  track_length_seconds UINTEGER
+  is_listen_plus BOOLEAN
+  Note: 'VIEW: только event_type=listen; is_listen_plus соответствует played_ratio_pct > 50.'
+}
+
+Table artist_item_mapping {
+  artist_id UINTEGER
+  item_id UINTEGER
+  indexes {
+    (artist_id, item_id) [pk]
+  }
+  Note: 'Связующая таблица M:N; трек может иметь несколько исполнителей.'
+}
+
+Table album_item_mapping {
+  album_id UINTEGER
+  item_id UINTEGER
+  indexes {
+    (album_id, item_id) [pk]
+  }
+  Note: 'Связующая таблица M:N; трек может иметь несколько альбомных связей.'
+}
+
+Table item_embeddings {
+  item_id UINTEGER [pk, note: 'Физический PK']
+  normalized_embed FLOAT[128]
+  Note: 'В БД вектор имеет тип FLOAT[128]; у части items вектор отсутствует.'
+}
+
+Table user_activity {
+  uid UINTEGER [pk]
+  listen_count BIGINT
+  unique_tracks BIGINT
+  listen_plus_count BIGINT
+  organic_listens BIGINT
+  recommendation_listens BIGINT
+  Note: 'Материализованный агрегат: одна строка на пользователя.'
+}
+
+Table user_source_history {
+  uid UINTEGER [pk]
+  only_organic BIGINT
+  only_recommendation BIGINT
+  both_sources BIGINT
+  unique_tracks BIGINT
+  Note: 'Материализованный агрегат: уникальные треки по истории источников.'
+}
+
+Table user_stats {
+  uid UINTEGER [pk]
+  first_ts UINTEGER
+  last_ts UINTEGER
+  observed_span_days DOUBLE
+  active_days BIGINT
+  total_events BIGINT
+  listens BIGINT
+  organic_listens BIGINT
+  recommended_listens BIGINT
+  Note: 'Материализованный агрегат: временная и общая статистика пользователя.'
+}
+
+Table user_item_listen_history {
+  uid UINTEGER
+  item_id UINTEGER
+  listen_count BIGINT
+  listen_plus_count BIGINT
+  organic_listens BIGINT
+  recommendation_listens BIGINT
+  has_organic BOOLEAN
+  has_recommendation BOOLEAN
+  indexes {
+    (uid, item_id) [pk]
+  }
+  Note: 'Одна строка на пару пользователь–трек.'
+}
+
+Table user_item_first_listen {
+  uid UINTEGER
+  item_id UINTEGER
+  first_ts UINTEGER
+  n_listens BIGINT
+  first_event_count BIGINT
+  first_is_organic UTINYINT
+  first_source_ambiguous BOOLEAN
+  first_source_missing BOOLEAN
+  first_played_ratio_pct USMALLINT
+  first_played_ratio_ambiguous BOOLEAN
+  first_played_ratio_missing BOOLEAN
+  indexes {
+    (uid, item_id) [pk]
+  }
+  Note: 'Одна строка на пару пользователь–трек; неоднозначность первого события сохранена флагами.'
+}
+
+Table user_artist_first_listen {
+  uid UINTEGER
+  artist_id UINTEGER
+  first_ts UINTEGER
+  n_items BIGINT
+  first_item_count BIGINT
+  first_is_organic UTINYINT
+  first_source_ambiguous BOOLEAN
+  first_source_missing BOOLEAN
+  indexes {
+    (uid, artist_id) [pk]
+  }
+  Note: 'Одна строка на пару пользователь–исполнитель.'
+}
+
+Ref: events.uid > users.uid
+Ref: events.item_id > items.item_id
+Ref: v_listens.uid > users.uid
+Ref: v_listens.item_id > items.item_id
+Ref: artist_item_mapping.item_id > items.item_id
+Ref: artist_item_mapping.artist_id > artists.artist_id
+Ref: album_item_mapping.item_id > items.item_id
+Ref: album_item_mapping.album_id > albums.album_id
+Ref: item_embeddings.item_id > items.item_id
+Ref: user_activity.uid > users.uid
+Ref: user_source_history.uid > users.uid
+Ref: user_stats.uid > users.uid
+Ref: user_item_listen_history.uid > users.uid
+Ref: user_item_listen_history.item_id > items.item_id
+Ref: user_item_first_listen.uid > users.uid
+Ref: user_item_first_listen.item_id > items.item_id
+Ref: user_artist_first_listen.uid > users.uid
+Ref: user_artist_first_listen.artist_id > artists.artist_id
